@@ -1,0 +1,304 @@
+// src/yatai-loader.js
+// 屋台GLBの読み込み・世界観寄せ・フォールバック・寿司小物/のれん/ミスティア配置をまとめたモジュール
+
+export const DEFAULT_YATAI_CONFIG = {
+  modelUrl: "./assets/models/sushi-stall.glb",
+  groupName: "mystia-yatai-group",
+  slotName: "yatai-model-slot",
+  position: [0, 0, -18],
+  stallOffset: [0, 0, -2.55],
+  scale: 1,
+  rotationY: 0,
+  // 世界観に合わせる補正（GLBの「浮き」を抑える）
+  harmonize: {
+    enabled: true,
+    pixelSnap: false, // ドット絵テクスチャのGLBなら true、写真/PBR系なら false 推奨
+    minRoughness: 0.78,
+    maxMetalness: 0.15,
+    tintColor: null, // 例: 0xfef3c7 でうっすら暖色寄せ（基本は null）
+    tintStrength: 0.2,
+  },
+};
+
+function harmonizeMaterial(material, THREE, harmonize) {
+  if (!material || !harmonize?.enabled) return;
+  const list = Array.isArray(material) ? material : [material];
+
+  for (const mat of list) {
+    if (!mat) continue;
+
+    if ("roughness" in mat && typeof mat.roughness === "number") {
+      mat.roughness = Math.max(mat.roughness, harmonize.minRoughness ?? 0.78);
+    }
+    if ("metalness" in mat && typeof mat.metalness === "number") {
+      mat.metalness = Math.min(mat.metalness, harmonize.maxMetalness ?? 0.15);
+    }
+
+    if (harmonize.tintColor && mat.color && typeof mat.color.lerp === "function") {
+      const target = new THREE.Color(harmonize.tintColor);
+      mat.color.lerp(target, harmonize.tintStrength ?? 0.2);
+    }
+
+    if (mat.map && harmonize.pixelSnap) {
+      mat.map.magFilter = THREE.NearestFilter;
+      mat.map.minFilter = THREE.LinearMipmapLinearFilter;
+      mat.map.needsUpdate = true;
+    }
+
+    mat.needsUpdate = true;
+  }
+}
+
+function createSushiSignTexture(THREE) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "#111827";
+  ctx.fillRect(0, 0, 64, 64);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillRect(6, 6, 52, 52);
+
+  ctx.fillStyle = "#dc2626";
+  ctx.fillRect(12, 12, 40, 10);
+
+  ctx.fillStyle = "#111827";
+  ctx.fillRect(18, 28, 28, 20);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildFallbackStall(THREE) {
+  const group = new THREE.Group();
+  group.name = "yatai-fallback";
+
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0x8b5a2b,
+    roughness: 0.85,
+    metalness: 0.05,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: 0x991b1b,
+    roughness: 0.82,
+    metalness: 0.05,
+  });
+
+  // カウンター台
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.05, 1.4), woodMat);
+  counter.position.set(0, 0.525, 0);
+  counter.castShadow = true;
+  counter.receiveShadow = true;
+  group.add(counter);
+
+  // 柱
+  const pillarGeo = new THREE.BoxGeometry(0.16, 2.3, 0.16);
+  const offsets = [
+    [-1.9, 1.65, -0.55],
+    [1.9, 1.65, -0.55],
+    [-1.9, 1.65, 0.55],
+    [1.9, 1.65, 0.55],
+  ];
+  for (const [x, y, z] of offsets) {
+    const p = new THREE.Mesh(pillarGeo, woodMat);
+    p.position.set(x, y, z);
+    p.castShadow = true;
+    group.add(p);
+  }
+
+  // 屋根
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.25, 1.9), roofMat);
+  roof.position.set(0, 2.9, 0);
+  roof.castShadow = true;
+  group.add(roof);
+
+  return group;
+}
+
+function buildSushiProps(THREE) {
+  const group = new THREE.Group();
+  group.name = "sushi-yatai-props";
+
+  // ネタケース
+  const caseMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(3.2, 0.38, 0.55),
+    new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.2,
+    })
+  );
+  caseMesh.position.set(0, 1.24, 0.22);
+  group.add(caseMesh);
+
+  // 握り（シャリ＋ネタ）
+  const toppings = [0xef4444, 0xf97316, 0xeab308, 0x10b981, 0xf43f5e];
+  toppings.forEach((color, i) => {
+    const neta = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 0.12, 0.2),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.65 })
+    );
+    neta.position.set(-1.1 + i * 0.55, 1.16, 0.22);
+    group.add(neta);
+  });
+
+  // 看板
+  const signTex = createSushiSignTexture(THREE);
+  const sign = new THREE.Mesh(
+    new THREE.BoxGeometry(1.5, 0.55, 0.14),
+    new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.78 })
+  );
+  sign.position.set(0, 3.22, 0.85);
+  group.add(sign);
+
+  // 紺のれん（3枚）
+  const norenMat = new THREE.MeshStandardMaterial({
+    color: 0x1e3a8a,
+    roughness: 0.88,
+    side: THREE.DoubleSide,
+  });
+  const norens = [];
+  for (let i = -1; i <= 1; i++) {
+    const noren = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.65), norenMat);
+    noren.position.set(i * 0.95, 2.38, 0.72);
+    group.add(noren);
+    norens.push(noren);
+  }
+
+  return { group, norens };
+}
+
+function buildMystiaNpc(THREE) {
+  const keeper = new THREE.Group();
+  keeper.name = "mystia-keeper";
+
+  const body = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.28, 0.75, 4, 8),
+    new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.8 })
+  );
+  body.position.y = 0.85;
+  body.castShadow = true;
+  keeper.add(body);
+
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 12, 12),
+    new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.75 })
+  );
+  head.position.y = 1.55;
+  head.castShadow = true;
+  keeper.add(head);
+
+  // 店主は屋台奥（カウンターの向こう側）に配置
+  keeper.position.set(0, 0, -1.15);
+  return keeper;
+}
+
+export async function mountSushiYatai(scene, THREE, userConfig = {}) {
+  const cfg = {
+    ...DEFAULT_YATAI_CONFIG,
+    ...userConfig,
+    harmonize: {
+      ...DEFAULT_YATAI_CONFIG.harmonize,
+      ...(userConfig.harmonize || {}),
+    },
+  };
+
+  if (!scene || !THREE) return null;
+
+  let yataiGroup = scene.getObjectByName(cfg.groupName);
+  if (!yataiGroup) {
+    yataiGroup = new THREE.Group();
+    yataiGroup.name = cfg.groupName;
+    yataiGroup.position.set(...cfg.position);
+    scene.add(yataiGroup);
+  }
+
+  // スロット（GLB本体＋フォールバック）
+  let slot = yataiGroup.getObjectByName(cfg.slotName);
+  if (!slot) {
+    slot = new THREE.Group();
+    slot.name = cfg.slotName;
+    yataiGroup.add(slot);
+  }
+  slot.position.set(...cfg.stallOffset);
+  slot.rotation.y = cfg.rotationY;
+
+  // フォールバックを先に配置
+  let fallback = slot.getObjectByName("yatai-fallback");
+  if (!fallback) {
+    fallback = buildFallbackStall(THREE);
+    slot.add(fallback);
+  }
+
+  // 寿司小物・のれん・ミスティア（既存があれば置換）
+  const oldProps = yataiGroup.getObjectByName("sushi-yatai-props");
+  if (oldProps) yataiGroup.remove(oldProps);
+  const { group: propsGroup, norens } = buildSushiProps(THREE);
+  propsGroup.position.set(...cfg.stallOffset);
+  propsGroup.rotation.y = cfg.rotationY;
+  yataiGroup.add(propsGroup);
+
+  const oldKeeper = yataiGroup.getObjectByName("mystia-keeper");
+  if (oldKeeper) yataiGroup.remove(oldKeeper);
+  const keeper = buildMystiaNpc(THREE);
+  keeper.position.x += cfg.stallOffset[0];
+  keeper.position.z += cfg.stallOffset[2];
+  yataiGroup.add(keeper);
+
+  // 屋台専用の暖色ライト（既存があれば更新）
+  let light = yataiGroup.getObjectByName("yatai-warm-light");
+  if (!light) {
+    light = new THREE.PointLight(0xffb76b, 2.2, 12, 1.5);
+    light.name = "yatai-warm-light";
+    light.position.set(cfg.stallOffset[0], 2.6, cfg.stallOffset[2] + 1.4);
+    yataiGroup.add(light);
+  }
+
+  // GLB読み込み＆世界観寄せ
+  let loadedModel = null;
+  try {
+    const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+    const loader = new GLTFLoader();
+    const gltf = await new Promise((resolve, reject) => {
+      loader.load(cfg.modelUrl, resolve, undefined, reject);
+    });
+
+    const prev = slot.getObjectByName("yatai-glb-model");
+    if (prev) slot.remove(prev);
+
+    const model = gltf.scene;
+    model.name = "yatai-glb-model";
+    model.scale.setScalar(cfg.scale);
+    model.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        harmonizeMaterial(obj.material, THREE, cfg.harmonize);
+      }
+    });
+
+    slot.add(model);
+    fallback.visible = false;
+    loadedModel = model;
+  } catch (err) {
+    console.warn("[yatai-loader] GLB fallback active:", err?.message || err);
+    fallback.visible = true;
+  }
+
+  // 毎フレーム呼べる軽い演出フック（のれん揺れ・ライト連動）
+  const update = (elapsedSec = 0, { isNight = false, donation = 0 } = {}) => {
+    norens.forEach((noren, idx) => {
+      noren.rotation.x = -0.18 + Math.sin(elapsedSec * 2.1 + idx * 0.7) * 0.08;
+    });
+    const bonus = Math.min(donation / 25000, 1) * 1.1;
+    light.intensity = (isNight ? 3.2 : 1.5) + bonus;
+  };
+
+  return { group: yataiGroup, slot, model: loadedModel, keeper, update };
+}

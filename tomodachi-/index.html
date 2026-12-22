@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>浮島ライフ 2Dジオラマ</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="2D Diorama View"></canvas>
+
+  <div id="ui-layer">
+    <header id="hud-top" class="glass">
+      <div class="hud-group">
+        <div id="time-display">1日目 08:30（朝）</div>
+        <div id="park-display">公園: 空き地公園 (¥0)</div>
+      </div>
+      <div class="hud-group">
+        <div id="money-display">¥5,000</div>
+        <button type="button" id="btn-speed">1x</button>
+        <button type="button" id="btn-assets">素材スロット</button>
+      </div>
+    </header>
+
+    <div id="bubbles-layer"></div>
+
+    <footer id="hud-dock" class="glass">
+      <div id="resident-buttons"></div>
+      <div class="dock-actions">
+        <button type="button" id="btn-camera">カメラ切替</button>
+        <button type="button" id="btn-island" data-loc="island">島全体</button>
+        <button type="button" id="btn-room-101" data-loc="room-101">101号室</button>
+        <button type="button" id="btn-room-102" data-loc="room-102">102号室</button>
+        <button type="button" id="btn-park" data-loc="park">公園</button>
+        <button type="button" id="btn-yatai" data-loc="yatai">寿司屋台</button>
+        <button type="button" id="btn-donate-1000">寄付 ¥1,000</button>
+        <button type="button" id="btn-donate-3000">寄付 ¥3,000</button>
+        <button type="button" id="btn-save">保存</button>
+        <button type="button" id="btn-reset">初期化</button>
+      </div>
+    </footer>
+  </div>
+
+  <div id="modal-backdrop" class="hidden" role="dialog" aria-modal="true">
+    <div id="event-modal" class="glass modal-card">
+      <div class="modal-head">
+        <h2 id="modal-title">イベント</h2>
+        <button type="button" id="modal-close" aria-label="閉じる">×</button>
+      </div>
+      <div id="modal-body"></div>
+      <div id="modal-choices"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" aria-live="polite"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
